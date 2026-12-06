@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\InAppNotification;
+use App\Support\MarketplaceEligibility;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +45,7 @@ class CustomerProfileApprovalController extends Controller
         $id = (int) $request->user()->id;
         return response()->json(['success' => true, 'data' => [
             'current' => $this->snapshot($id),
+            'eligibility' => MarketplaceEligibility::customer($request->user()),
             'user' => $request->user(),
             'pending' => $this->requestData(DB::table('customer_profile_changes')->where('user_id', $id)->where('status', 'pending')->first()),
             'latest' => $this->requestData(DB::table('customer_profile_changes')->where('user_id', $id)->orderByDesc('id')->first()),

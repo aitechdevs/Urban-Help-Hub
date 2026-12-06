@@ -46,7 +46,10 @@ class PayPalPaymentsTest extends TestCase
         $this->admin = User::factory()->create(['role' => 'admin', 'status' => 'active']);
         DB::table('paypal_payout_accounts')->insert(['helper_id' => $this->helper->id, 'recipient' => Crypt::encryptString('helper@example.test')]);
         $category = DB::table('service_categories')->insertGetId(['name' => 'Cleaning', 'slug' => 'cleaning', 'is_active' => true]);
-        DB::table('profiles')->insert(['user_id' => $this->helper->id, 'verification_status' => 'verified', 'country' => 'Canada', 'province' => 'ON', 'city' => 'Toronto']);
+        DB::table('profiles')->insert(['user_id' => $this->helper->id, 'verification_status' => 'verified', 'country' => 'Canada', 'province' => 'ON', 'city' => 'Toronto',
+            'postal_code' => 'M1B 1B1', 'profile_photo' => 'profile-photos/helper.png']);
+        DB::table('helper_documents')->insert(['user_id' => $this->helper->id, 'document_type' => 'identity',
+            'file_path' => 'id.pdf', 'verification_status' => 'verified', 'is_active' => true]);
         DB::table('helper_services')->insert(['user_id' => $this->helper->id, 'service_category_id' => $category, 'approval_status' => 'approved', 'is_active' => true]);
         $this->taskId = DB::table('tasks')->insertGetId(['customer_id' => $this->customer->id, 'service_category_id' => $category, 'title' => 'Clean apartment', 'description' => 'Clean the apartment', 'status' => 'awaiting_confirmation', 'currency' => 'CAD', 'country' => 'Canada', 'province' => 'Ontario', 'city' => 'Toronto', 'scheduled_date' => now()->toDateString()]);
         $this->assignmentId = DB::table('task_assignments')->insertGetId(['task_id' => $this->taskId, 'helper_id' => $this->helper->id, 'status' => 'accepted', 'agreed_fixed_price' => 100, 'agreed_hourly_rate' => 25]);

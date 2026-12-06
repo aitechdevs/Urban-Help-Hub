@@ -19,7 +19,7 @@ class JobLocationTest extends TestCase
         $helper = User::factory()->create(['role' => 'helper', 'status' => 'active']);
         $category = DB::table('service_categories')->insertGetId(['name' => 'Test', 'slug' => 'test']);
         $task = DB::table('tasks')->insertGetId([
-            'customer_id' => $customer->id, 'service_category_id' => $category, 'status' => 'open',
+            'customer_id' => $customer->id, 'service_category_id' => $category, 'status' => 'open', 'published_at' => now(), 'currency' => 'CAD',
             'title' => 'Clean the kitchen', 'description' => 'Clean the kitchen after the renovation.',
             'scheduled_date' => today()->toDateString(), 'latitude' => 43.6532, 'longitude' => -79.3832,
         ]);
@@ -27,8 +27,16 @@ class JobLocationTest extends TestCase
 
         Storage::fake('local')->put('profile-photos/customer.png', 'test photo');
         DB::table('profiles')->insert(['user_id' => $customer->id, 'profile_photo' => 'profile-photos/customer.png']);
+        DB::table('profiles')->insert(['user_id' => $helper->id, 'profile_photo' => 'profile-photos/helper.png',
+            'city' => 'Toronto', 'province' => 'ON', 'country' => 'Canada', 'postal_code' => 'M1B 1B1', 'verification_status' => 'verified']);
+        DB::table('helper_services')->insert(['user_id' => $helper->id, 'service_category_id' => $category, 'approval_status' => 'approved', 'is_active' => true]);
         Sanctum::actingAs($helper);
-        $this->getJson('/api/helper/opportunities')->assertOk()
+        $this->getJson('/api/helper/opportunities')->assertOk()->assertJsonPath('eligibility.ready', false)
+            ->assertJsonPath('data.0.task_id', $task)->assertJsonMissingPath('data.0.latitude');
+        $this->putJson("/api/helper/opportunities/{$assignment}/accept", ['agreed_fixed_price' => 40])->assertForbidden();
+        DB::table('helper_documents')->insert(['user_id' => $helper->id, 'document_type' => 'identity',
+            'file_path' => 'id.pdf', 'verification_status' => 'verified', 'is_active' => true]);
+        $this->getJson('/api/helper/opportunities')->assertOk()->assertJsonPath('eligibility.ready', true)
             ->assertJsonPath('data.0.latitude', 43.6532)->assertJsonPath('data.0.longitude', -79.3832)
             ->assertJsonPath('data.0.customer_phone', null)->assertJsonPath('data.0.address_line_1', null);
         $this->getJson('/api/profile-photos/'.$customer->id)->assertNotFound();
@@ -42,6 +50,10 @@ class JobLocationTest extends TestCase
 
         $url = "/api/helper/jobs/{$assignment}/start";
         $position = ['latitude' => 43.6532, 'longitude' => -79.3832, 'accuracy' => 20];
+        $identity = DB::table('helper_documents')->where('user_id', $helper->id);
+        $identity->update(['expires_at' => now()->subDay()->toDateString()]);
+        $this->putJson($url, $position)->assertForbidden();
+        $identity->update(['expires_at' => null]);
         $this->putJson($url)->assertJsonValidationErrors(['latitude', 'longitude', 'accuracy']);
         $this->putJson($url, [...$position, 'accuracy' => 200])->assertJsonValidationErrors('accuracy');
         $this->putJson($url, [...$position, 'latitude' => 43.66])->assertUnprocessable();

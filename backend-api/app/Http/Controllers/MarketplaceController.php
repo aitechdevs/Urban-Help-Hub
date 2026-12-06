@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use App\Support\JobLocation;
+use App\Support\MarketplaceEligibility;
 use App\Support\TaskScheduleDate;
 
 use App\Services\TaskPayments;
@@ -111,6 +113,15 @@ class MarketplaceController extends Controller
             return $this->forbidden('Only Customer accounts can post tasks.');
         }
 
+        $eligibility = MarketplaceEligibility::customer($user);
+        if (! $eligibility['ready']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Complete your Customer profile before posting a task.',
+                'eligibility' => $eligibility,
+            ], 403);
+        }
+
         $validated = $request->validate([
             'service_category_id' => [
                 'required',
@@ -216,6 +227,15 @@ class MarketplaceController extends Controller
         if ($user->role !== 'customer') {
             return $this->forbidden('Only Customer accounts can edit tasks.');
         }
+        $eligibility = MarketplaceEligibility::customer($user);
+        if (! $eligibility['ready']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Complete your Customer profile before posting a task.',
+                'eligibility' => $eligibility,
+            ], 403);
+        }
+
         $validated = $request->validate([
             'service_category_id' => [
                 'required',
@@ -322,7 +342,9 @@ class MarketplaceController extends Controller
                 return ['error' => 'That Helper is not awaiting confirmation for this task.', 'status' => 422];
             }
 
-            if (!TaskMatching::helperIsEligible($task, (int) $assignment->helper_id)) {
+            $helper = User::find($assignment->helper_id);
+            if (! $helper || ! MarketplaceEligibility::helper($helper, (int) $task->service_category_id)['ready']
+                || ! TaskMatching::helperIsEligible($task, (int) $assignment->helper_id)) {
                 return ['error' => 'That Helper no longer meets the eligibility requirements for this task.', 'status' => 409];
             }
             app(TaskPayments::class)->create($task, $assignment);
@@ -372,7 +394,23 @@ class MarketplaceController extends Controller
 
     public function helperOpportunities(Request $request): JsonResponse
     {
-        return $this->helperAssignments($request, ['offered'], ['open'], false);
+        $user = $request->user();
+        if ($user->role !== 'helper' || $user->status !== 'active') {
+            return $this->forbidden('This area is only available to active Helper accounts.');
+        }
+
+        $eligibility = MarketplaceEligibility::helper($user);
+        if ($eligibility['ready']) {
+            return $this->helperAssignments($request, ['offered'], ['open'], false, $eligibility);
+        }
+
+        $previews = DB::table('tasks')->join('service_categories', 'tasks.service_category_id', '=', 'service_categories.id')
+            ->where('tasks.status', 'open')->whereNotNull('tasks.published_at')
+            ->where('tasks.currency', $user->currency_code ?: 'CAD')
+            ->orderByDesc('tasks.published_at')->limit(30)
+            ->get(['tasks.id as task_id', 'tasks.title', 'tasks.city', 'tasks.province', 'service_categories.name as service_name']);
+
+        return response()->json(['success' => true, 'data' => $previews, 'eligibility' => $eligibility]);
     }
 
     public function helperJobs(Request $request): JsonResponse
@@ -658,8 +696,13 @@ class MarketplaceController extends Controller
                 return ['error' => 'This task is no longer accepting responses.', 'status' => 409];
             }
 
-            if ($decision === 'accepted' && !TaskMatching::helperIsEligible($task, $user->id)) {
-                return ['error' => 'You no longer meet the eligibility requirements for this task.', 'status' => 409];
+            if ($decision === 'accepted') {
+                if (! MarketplaceEligibility::helper($user, (int) $task->service_category_id)['ready']) {
+                    return ['error' => 'Complete your Helper profile and identity approval before accepting this task.', 'status' => 403];
+                }
+                if (! TaskMatching::helperIsEligible($task, $user->id)) {
+                    return ['error' => 'You no longer meet the eligibility requirements for this task.', 'status' => 409];
+                }
             }
 
             $now = now();
@@ -737,6 +780,9 @@ class MarketplaceController extends Controller
             if ($action === 'start') {
                 if ($assignment->status !== 'confirmed' || !$task || $task->status !== 'scheduled') {
                     return ['error' => 'Only a confirmed, scheduled job can be started.', 'status' => 409];
+                }
+                if (! MarketplaceEligibility::helper($user, (int) $task->service_category_id)['ready']) {
+                    return ['error' => 'Complete your Helper profile and identity approval before starting this job.', 'status' => 403];
                 }
                 $paypal = DB::table('payments')->where('task_id', $task->id)->where('provider', 'paypal')
                     ->whereExists(fn ($query) => $query->from('payment_installments')->whereColumn('payment_installments.payment_id', 'payments.id'))
@@ -825,7 +871,7 @@ class MarketplaceController extends Controller
         return response()->json(['success' => true, 'message' => $outcome['message']]);
     }
 
-    private function helperAssignments(Request $request, array $assignmentStatuses, array $taskStatuses, bool $includePrivateAddress): JsonResponse
+    private function helperAssignments(Request $request, array $assignmentStatuses, array $taskStatuses, bool $includePrivateAddress, ?array $eligibility = null): JsonResponse
     {
         $user = $request->user();
 
@@ -850,6 +896,7 @@ class MarketplaceController extends Controller
                 'task_assignments.started_at',
                 'task_assignments.completed_at',
                 'tasks.id as task_id',
+                'tasks.service_category_id',
                 'tasks.title',
                 'tasks.description',
                 'tasks.status as task_status',
@@ -881,7 +928,12 @@ class MarketplaceController extends Controller
             ->orderBy('tasks.scheduled_start_time')
             ->get();
 
+        $readyByCategory = [];
         foreach ($items as $item) {
+            $category = (int) $item->service_category_id;
+            $readyByCategory[$category] ??= MarketplaceEligibility::helper($user, $category)['ready'];
+            $item->can_work = $readyByCategory[$category];
+
             $payPalPayment = DB::table('payments')->where('task_id', $item->task_id)
                 ->where('helper_id', $user->id)->where('provider', 'paypal')
                 ->whereExists(fn ($query) => $query->from('payment_installments')->whereColumn('payment_installments.payment_id', 'payments.id'))
@@ -901,7 +953,7 @@ class MarketplaceController extends Controller
                 ->first();
         }
 
-        return response()->json(['success' => true, 'data' => $items]);
+        return response()->json(['success' => true, 'data' => $items, 'eligibility' => $eligibility]);
     }
 
     private function recordStatusChange(int $taskId, int $userId, string $from, string $to, string $notes): void

@@ -20,9 +20,18 @@ class CustomerTaskEditingTest extends TestCase
         Route::prefix('api')->group(base_path('routes/customer-task-details.php'));
     }
 
+    private function customer(): User
+    {
+        $customer = User::factory()->create(['role' => 'customer', 'status' => 'active']);
+        DB::table('profiles')->insert(['user_id' => $customer->id, 'profile_photo' => 'profile-photos/customer.png',
+            'city' => 'Toronto', 'province' => 'Ontario', 'country' => 'Canada', 'postal_code' => 'M1B 1B1']);
+
+        return $customer;
+    }
+
     private function booking(string $status = 'open'): array
     {
-        $owner = User::factory()->create(['role' => 'customer']);
+        $owner = $this->customer();
         $category = DB::table('service_categories')->where('slug', 'mobile-salon')->value('id')
             ?? DB::table('service_categories')->insertGetId([
             'name' => 'Mobile Salon', 'slug' => 'mobile-salon', 'is_active' => true,
@@ -42,6 +51,20 @@ class CustomerTaskEditingTest extends TestCase
             'status' => $status, 'currency' => 'CAD', 'created_at' => now(), 'updated_at' => now(),
         ]);
         return [$owner, $task, $payload];
+    }
+
+    public function test_customer_needs_a_photo_and_approved_location_before_posting(): void
+    {
+        [$owner, , $payload] = $this->booking();
+        $profile = DB::table('profiles')->where('user_id', $owner->id);
+        $profile->update(['city' => null, 'profile_photo' => null]);
+        Sanctum::actingAs($owner);
+        $this->postJson('/api/customer/tasks', $payload)->assertForbidden()
+            ->assertJsonPath('eligibility.missing', ['A profile photo', 'Your approved profile location and postal code']);
+        $profile->update(['profile_photo' => 'profile-photos/customer.png']);
+        $this->postJson('/api/customer/tasks', $payload)->assertForbidden();
+        $profile->update(['city' => 'Toronto']);
+        $this->postJson('/api/customer/tasks', $payload)->assertCreated();
     }
 
     public function test_task_creation_and_edits_follow_torontos_calendar_when_utc_changes_first(): void
@@ -72,7 +95,7 @@ class CustomerTaskEditingTest extends TestCase
     {
         [$owner, $task, $payload] = $this->booking();
         $this->putJson("/api/customer/tasks/{$task}/details", $payload)->assertUnauthorized();
-        Sanctum::actingAs(User::factory()->create(['role' => 'customer']));
+        Sanctum::actingAs($this->customer());
         $this->putJson("/api/customer/tasks/{$task}/details", $payload)->assertNotFound();
         $this->assertDatabaseHas('tasks', ['id' => $task, 'title' => 'Original title']);
     }

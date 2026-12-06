@@ -99,6 +99,7 @@ type MarketplaceTask = {
   latitude?: string | number | null;
   longitude?: string | number | null;
   requires_location_check?: number;
+  can_work?: boolean;
   address_line_1?: string | null;
   address_line_2?: string | null;
   address_postal_code?: string | null;
@@ -200,6 +201,7 @@ export default function HelperDashboardPage() {
   const [opportunities, setOpportunities] = useState<MarketplaceTask[]>([]);
   const [jobs, setJobs] = useState<MarketplaceTask[]>([]);
   const [marketplaceError, setMarketplaceError] = useState("");
+  const [eligibility, setEligibility] = useState<{ ready: boolean; missing: string[] } | null>(null);
   const marketplaceErrorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (marketplaceError) marketplaceErrorRef.current?.focus();
@@ -280,6 +282,7 @@ export default function HelperDashboardPage() {
         if (!opportunityResponse.ok || !opportunityResult.success) throw new Error(opportunityResult.message || "Unable to load opportunities.");
         if (!jobsResponse.ok || !jobsResult.success) throw new Error(jobsResult.message || "Unable to load jobs.");
         setOpportunities(opportunityResult.data || []);
+        setEligibility(opportunityResult.eligibility ?? null);
         setJobs(jobsResult.data || []);
       } catch (err) {
         setMarketplaceError(err instanceof Error ? err.message : "Unable to load marketplace work.");
@@ -322,9 +325,7 @@ export default function HelperDashboardPage() {
   const verificationStatus =
     data?.profile?.verification_status || "pending";
 
-  const canReceiveJobs =
-    verificationStatus === "verified" &&
-    approvedServices > 0;
+  const canReceiveJobs = eligibility?.ready ?? (verificationStatus === "verified" && approvedServices > 0);
 
   const currentCurrency = data?.user.currency_code || storedCurrency();
 
@@ -1012,13 +1013,30 @@ export default function HelperDashboardPage() {
               </div>
 
               {!canReceiveJobs ? (
-                <EmptyState
-                  icon="🔒"
-                  title="Opportunities unlock after approval"
-                  description="Once your required verification is complete and at least one service is approved, matching tasks can appear here."
-                  buttonLabel="View application"
-                  onClick={() => router.push("/become-a-helper")}
-                />
+                <div className="space-y-4 p-5 sm:p-7">
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                    <p className="font-bold">Complete your profile and identity approval to accept or start work</p>
+                    {eligibility?.missing.length ? <ul className="mt-2 list-disc space-y-1 pl-5">{eligibility.missing.map((item) => <li key={item}>{item}</li>)}</ul> : null}
+                    <div className="mt-3 flex flex-wrap gap-3 font-bold underline">
+                      {eligibility?.missing.includes("A profile photo") && <a href="/account/photo/">Upload profile photo</a>}
+                      <a href="/become-a-helper/">Complete Helper application</a>
+                      <a href="#helper-documents">Manage identity documents</a>
+                    </div>
+                  </div>
+                  {opportunities.length ? (
+                    <ul className="divide-y divide-slate-100">
+                      {opportunities.map((task) => (
+                        <li key={task.task_id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+                          <div className="min-w-0 [overflow-wrap:anywhere]">
+                            <h3 className="font-bold text-[#082f5b]">{task.title}</h3>
+                            <p className="text-sm text-slate-600">{[task.service_name, task.city, task.province].filter(Boolean).join(" · ")}</p>
+                          </div>
+                          <button type="button" disabled className="min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-600">Accept locked</button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="text-sm text-slate-600">No open tasks to preview right now.</p>}
+                </div>
               ) : opportunities.length === 0 ? (
                 <EmptyState
                   icon="📍"
@@ -1043,7 +1061,7 @@ export default function HelperDashboardPage() {
                           </div>
                         </div>
                         <div className="flex shrink-0 gap-2">
-                          <button type="button" disabled={busyOpportunity === task.assignment_id} onClick={() => respondToOpportunity(task.assignment_id, "accept")} className="rounded-xl bg-[#2fad45] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busyOpportunity === task.assignment_id ? "Working..." : "✓ Accept"}</button>
+                          <button type="button" disabled={busyOpportunity === task.assignment_id || task.can_work === false} onClick={() => respondToOpportunity(task.assignment_id, "accept")} className="rounded-xl bg-[#2fad45] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{task.can_work === false ? "Accept locked" : busyOpportunity === task.assignment_id ? "Working..." : "✓ Accept"}</button>
                           <button type="button" disabled={busyOpportunity === task.assignment_id} onClick={() => respondToOpportunity(task.assignment_id, "decline")} className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-600 disabled:opacity-50">Decline</button>
                         </div>
                       </div>
@@ -1097,7 +1115,7 @@ export default function HelperDashboardPage() {
                         </div>
                         <div className="flex flex-col items-end gap-2">
                           <span className={`rounded-full px-3 py-1 text-xs font-bold ${["confirmed", "completed"].includes(task.assignment_status) ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}>{statusLabel(task.assignment_status)}</span>
-                          {task.assignment_status === "confirmed" && <button type="button" disabled={busyJob === task.assignment_id || task.commitment_verified === false || !canStartScheduledJob(task.scheduled_date)} onClick={() => jobAction(task.assignment_id, "start", Number(task.requires_location_check) === 1)} title={canStartScheduledJob(task.scheduled_date) ? "Start this job" : `Available on ${task.scheduled_date}`} className="rounded-xl bg-[#2fad45] px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{busyJob === task.assignment_id ? "Starting..." : task.commitment_verified === false ? "Awaiting payment" : canStartScheduledJob(task.scheduled_date) ? (Number(task.requires_location_check) === 1 ? "Check in and start" : "Start job") : `Starts ${task.scheduled_date}`}</button>}
+                          {task.assignment_status === "confirmed" && <button type="button" disabled={busyJob === task.assignment_id || task.can_work === false || !canReceiveJobs || task.commitment_verified === false || !canStartScheduledJob(task.scheduled_date)} onClick={() => jobAction(task.assignment_id, "start", Number(task.requires_location_check) === 1)} title={canStartScheduledJob(task.scheduled_date) ? "Start this job" : `Available on ${task.scheduled_date}`} className="rounded-xl bg-[#2fad45] px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{task.can_work === false || !canReceiveJobs ? "Start locked" : busyJob === task.assignment_id ? "Starting..." : task.commitment_verified === false ? "Awaiting payment" : canStartScheduledJob(task.scheduled_date) ? (Number(task.requires_location_check) === 1 ? "Check in and start" : "Start job") : `Starts ${task.scheduled_date}`}</button>}
                           {task.assignment_status === "in_progress" && <button type="button" disabled={busyJob === task.assignment_id} onClick={() => jobAction(task.assignment_id, "complete")} className="rounded-xl bg-[#082f5b] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busyJob === task.assignment_id ? "Updating..." : "Mark complete"}</button>}
                           {task.assignment_status === "awaiting_completion" && <span className="text-xs font-bold text-amber-700">Waiting for Customer approval</span>}
                           {task.assignment_status === "completed" && !task.my_review && <button type="button" disabled={busyJob === task.task_id} onClick={() => reviewCustomer(task.task_id)} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-[#082f5b] disabled:opacity-50">Review Customer</button>}

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\JobLocation;
+use App\Support\MarketplaceEligibility;
 use App\Support\TaskScheduleDate;
 
 use App\Support\InAppNotification;
@@ -19,6 +20,15 @@ class CustomerTaskDetailsController extends Controller
         if ($user->role !== 'customer') {
             return response()->json(['success' => false, 'message' => 'Only Customer accounts can edit tasks.'], 403);
         }
+        $eligibility = MarketplaceEligibility::customer($user);
+        if (! $eligibility['ready']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Complete your Customer profile before posting a task.',
+                'eligibility' => $eligibility,
+            ], 403);
+        }
+
         $validated = $request->validate([
             'service_category_id' => [
                 'required',
