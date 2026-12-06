@@ -39,7 +39,7 @@ class NotificationDestination
             return '/helper/dashboard/';
         }
 
-        if ($type === 'new_message') return '/messages/'.($task ? "?task={$task}" : '');
+        if (in_array($type, ['new_message', 'helper_checked_in'], true)) return '/messages/'.($task ? "?task={$task}" : '');
         if ($type === 'customer_profile_reviewed' || $saved === '/customer/profile/') {
             $change = self::id($data, 'profile_change_id');
             return '/customer/profile/'.($change ? "#request-{$change}" : '');

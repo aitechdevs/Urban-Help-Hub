@@ -8,6 +8,8 @@ import { formatMoney, storedCurrency } from "@/lib/regions";
 import { useLanguage } from "@/components/LanguageProvider";
 import { API_URL } from "@/lib/api";
 import PlatformFooterDetails from "@/components/PlatformFooterDetails";
+import ProfileAvatar from "@/components/ProfileAvatar";
+import { currentJobLocation, jobDirections } from "@/lib/job-location";
 import { PayPalAccount } from "@/components/PayPalPayment";
 
 type User = {
@@ -91,6 +93,12 @@ type MarketplaceTask = {
   province?: string | null;
   service_name: string;
   customer_name: string;
+  customer_id: number;
+  customer_has_photo?: number;
+  customer_phone?: string | null;
+  latitude?: string | number | null;
+  longitude?: string | number | null;
+  requires_location_check?: number;
   address_line_1?: string | null;
   address_line_2?: string | null;
   address_postal_code?: string | null;
@@ -103,6 +111,17 @@ type MarketplaceTask = {
   } | null;
   my_review?: { id: number; rating: number } | null;
 };
+
+function DirectionsLink({ task }: { task: MarketplaceTask }) {
+  const url = jobDirections(task.latitude, task.longitude);
+  if (!url) return null;
+
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 px-3 text-sm font-bold text-[#082f5b]">
+      Google Maps directions
+    </a>
+  );
+}
 
 const dayNames: Record<number, string> = {
   0: "Sunday",
@@ -380,9 +399,10 @@ export default function HelperDashboardPage() {
     }
   }
 
-  async function jobAction(assignmentId: number, action: "start" | "complete") {
+  async function jobAction(assignmentId: number, action: "start" | "complete", checkLocation = false) {
     const question = action === "start"
-      ? "Start this job now? The Customer will see that work is in progress."
+      ? checkLocation ? "Share your current location and start this job? The Customer will be alerted when you check in."
+        : "Start this job now? The Customer will see that work is in progress."
       : "Mark this job complete? The Customer will be asked to confirm.";
     if (!window.confirm(question)) return;
     const token = getToken();
@@ -390,12 +410,15 @@ export default function HelperDashboardPage() {
     setBusyJob(assignmentId);
     setMarketplaceError("");
     try {
+      const position = checkLocation ? await currentJobLocation() : undefined;
       const response = await fetch(`${API_URL}/helper/jobs/${assignmentId}/${action}`, {
         method: "PUT",
-        headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+        headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: position ? JSON.stringify(position) : undefined,
       });
       const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.message || "Unable to update this job.");
+      const validationError = Object.values(result.errors ?? {}).flat()[0];
+      if (!response.ok || !result.success) throw new Error(String(validationError || result.message || "Unable to update this job."));
       window.location.reload();
     } catch (err) {
       setMarketplaceError(err instanceof Error ? err.message : "Unable to update this job.");
@@ -672,9 +695,7 @@ export default function HelperDashboardPage() {
                 </p>
               </div>
 
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-green-50 font-bold text-[#238f39]">
-                {data.user.name.charAt(0).toUpperCase()}
-              </div>
+              <ProfileAvatar userId={data.profile?.profile_photo ? data.user.id : undefined} name={data.user.name} />
 
               <button
                 type="button"
@@ -700,9 +721,10 @@ export default function HelperDashboardPage() {
         {mobileMenuOpen && (
           <div className="max-h-[calc(100dvh-5rem)] overflow-y-auto border-t border-slate-100 bg-white px-5 py-4 xl:hidden">
             <div className="space-y-1">
-              <p className="mb-3 font-bold text-[#082f5b]">
-                {data.user.name}
-              </p>
+              <div className="mb-3 flex items-center gap-3 font-bold text-[#082f5b]">
+                <ProfileAvatar userId={data.profile?.profile_photo ? data.user.id : undefined} name={data.user.name} />
+                <span>{data.user.name}</span>
+              </div>
 
               <button
                 type="button"
@@ -1017,6 +1039,7 @@ export default function HelperDashboardPage() {
                             <span>📅 {task.scheduled_date || "Flexible"}</span>
                             <span>◷ {task.scheduled_start_time?.slice(0, 5) || "Flexible"}</span>
                             {task.agreed_hourly_rate && <span>💵 {formatMoney(task.agreed_hourly_rate, task.currency || currentCurrency)}/hr</span>}
+                            <DirectionsLink task={task} />
                           </div>
                         </div>
                         <div className="flex shrink-0 gap-2">
@@ -1055,16 +1078,26 @@ export default function HelperDashboardPage() {
                         <div>
                           <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">{task.service_name}</span>
                           <h3 className="mt-3 font-bold text-[#082f5b]">{task.title}</h3>
-                          <p className="mt-2 text-sm text-slate-500">{task.customer_name} · {[task.city, task.province].filter(Boolean).join(", ")}</p>
+                          <div className="mt-2 flex items-center gap-2 text-sm text-slate-500">
+                            {Number(task.customer_has_photo) === 1 && <ProfileAvatar userId={task.customer_id} name={task.customer_name} size="size-8" />}
+                            <p>{task.customer_name} · {[task.city, task.province].filter(Boolean).join(", ")}</p>
+                          </div>
                           <p className="mt-1 text-sm text-slate-500">{task.scheduled_date} at {task.scheduled_start_time?.slice(0, 5)}</p>
                           {task.assignment_status !== "accepted" && task.address_line_1 && <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900"><p className="font-bold">Service address</p><p className="mt-1">{[task.address_line_1, task.address_line_2, task.city, task.province, task.address_postal_code].filter(Boolean).join(", ")}</p></div>}
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <DirectionsLink task={task} />
+                            {task.assignment_status !== "accepted" && <a className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 px-3 text-sm font-bold text-[#082f5b]" href={`/helper/messages/?task=${task.task_id}`}>Open chat</a>}
+                            {task.customer_phone && /\d{7,}/.test(task.customer_phone.replace(/[^0-9]/g, "")) && (
+                              <a className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 px-3 text-sm font-bold text-[#082f5b]" href={`tel:${task.customer_phone.replace(/[^0-9+]/g, "")}`}>Call customer</a>
+                            )}
+                          </div>
                           {task.agreed_fixed_price && <p className="mt-2 text-sm font-semibold text-slate-700">Fixed quote: {formatMoney(task.agreed_fixed_price, task.currency || currentCurrency)}</p>}
                           {task.assignment_status === "confirmed" && task.commitment_verified === false && <p className="mt-2 text-sm font-bold text-amber-700">Waiting for the customer’s PayPal commitment</p>}
                           {task.payment && <div className="mt-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-900"><p className="font-bold">Earnings: {formatMoney(task.payment.net_amount, task.payment.currency)}</p><p className="mt-1 text-xs">Gross {formatMoney(task.payment.gross_amount, task.payment.currency)} − platform deduction {formatMoney(task.payment.platform_deduction, task.payment.currency)} · {statusLabel(task.payment.status)}</p></div>}
                         </div>
                         <div className="flex flex-col items-end gap-2">
                           <span className={`rounded-full px-3 py-1 text-xs font-bold ${["confirmed", "completed"].includes(task.assignment_status) ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}>{statusLabel(task.assignment_status)}</span>
-                          {task.assignment_status === "confirmed" && <button type="button" disabled={busyJob === task.assignment_id || task.commitment_verified === false || !canStartScheduledJob(task.scheduled_date)} onClick={() => jobAction(task.assignment_id, "start")} title={canStartScheduledJob(task.scheduled_date) ? "Start this job" : `Available on ${task.scheduled_date}`} className="rounded-xl bg-[#2fad45] px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{busyJob === task.assignment_id ? "Starting..." : task.commitment_verified === false ? "Awaiting payment" : canStartScheduledJob(task.scheduled_date) ? "Start job" : `Starts ${task.scheduled_date}`}</button>}
+                          {task.assignment_status === "confirmed" && <button type="button" disabled={busyJob === task.assignment_id || task.commitment_verified === false || !canStartScheduledJob(task.scheduled_date)} onClick={() => jobAction(task.assignment_id, "start", Number(task.requires_location_check) === 1)} title={canStartScheduledJob(task.scheduled_date) ? "Start this job" : `Available on ${task.scheduled_date}`} className="rounded-xl bg-[#2fad45] px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{busyJob === task.assignment_id ? "Starting..." : task.commitment_verified === false ? "Awaiting payment" : canStartScheduledJob(task.scheduled_date) ? (Number(task.requires_location_check) === 1 ? "Check in and start" : "Start job") : `Starts ${task.scheduled_date}`}</button>}
                           {task.assignment_status === "in_progress" && <button type="button" disabled={busyJob === task.assignment_id} onClick={() => jobAction(task.assignment_id, "complete")} className="rounded-xl bg-[#082f5b] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busyJob === task.assignment_id ? "Updating..." : "Mark complete"}</button>}
                           {task.assignment_status === "awaiting_completion" && <span className="text-xs font-bold text-amber-700">Waiting for Customer approval</span>}
                           {task.assignment_status === "completed" && !task.my_review && <button type="button" disabled={busyJob === task.task_id} onClick={() => reviewCustomer(task.task_id)} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-[#082f5b] disabled:opacity-50">Review Customer</button>}

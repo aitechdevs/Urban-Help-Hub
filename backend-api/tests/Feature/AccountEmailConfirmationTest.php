@@ -7,9 +7,11 @@ use App\Services\AccountEmailConfirmation;
 use App\Services\ApprovalEmailDelivery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class AccountEmailConfirmationTest extends TestCase
@@ -18,11 +20,20 @@ class AccountEmailConfirmationTest extends TestCase
 
     private function register(string $role): User
     {
-        $id = $this->postJson('/api/register', [
+        Storage::fake('local');
+        $photo = UploadedFile::fake()->createWithContent(
+            'profile.png',
+            base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+9fVwAAAAASUVORK5CYII='),
+        );
+        $account = [
             'name' => 'Test User', 'email' => strtoupper($role).'@EXAMPLE.TEST', 'role' => $role,
             'password' => 'a test password', 'password_confirmation' => 'a test password',
-        ])->assertCreated()->assertJsonPath('data.email_confirmation_required', true)
+        ];
+        $this->postJson('/api/register', $account)->assertJsonValidationErrors('profile_photo');
+        $id = $this->post('/api/register', [...$account, 'profile_photo' => $photo], ['Accept' => 'application/json'])
+            ->assertCreated()->assertJsonPath('data.email_confirmation_required', true)
             ->assertJsonMissingPath('data.token')->json('data.user.id');
+        Storage::disk('local')->assertExists(DB::table('profiles')->where('user_id', $id)->value('profile_photo'));
 
         return User::findOrFail($id);
     }

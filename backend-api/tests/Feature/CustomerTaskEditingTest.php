@@ -31,7 +31,7 @@ class CustomerTaskEditingTest extends TestCase
             'service_category_id' => $category, 'title' => 'Haircut at home',
             'description' => 'Please provide a haircut and styling at home.',
             'address_line_1' => '1 Test Road', 'city' => 'Toronto', 'province' => 'Ontario',
-            'postal_code' => 'M1B 1B1', 'country' => 'Canada',
+            'postal_code' => 'M1B 1B1', 'country' => 'Canada', 'latitude' => 43.6532, 'longitude' => -79.3832,
             'scheduled_date' => now()->addDays(5)->toDateString(),
             'scheduled_start_time' => '10:00', 'scheduled_end_time' => '11:00',
             'is_time_flexible' => false, 'pricing_type' => 'fixed', 'budget_min' => 40, 'budget_max' => 60,
@@ -89,7 +89,7 @@ class CustomerTaskEditingTest extends TestCase
         [$owner, $task, $payload] = $this->booking();
         Sanctum::actingAs($owner);
         $this->putJson("/api/customer/tasks/{$task}/details", $payload)->assertOk()->assertJsonPath('success', true);
-        $this->assertDatabaseHas('tasks', ['id' => $task, 'title' => $payload['title'], 'status' => 'pending_approval', 'currency' => 'CAD']);
+        $this->assertDatabaseHas('tasks', ['id' => $task, 'title' => $payload['title'], 'status' => 'pending_approval', 'currency' => 'CAD', 'latitude' => 43.6532, 'longitude' => -79.3832]);
         $this->assertDatabaseHas('task_status_history', ['task_id' => $task, 'from_status' => 'open', 'to_status' => 'pending_approval']);
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\JobLocation;
 use App\Support\TaskScheduleDate;
 
 use App\Services\TaskPayments;
@@ -62,6 +63,7 @@ class MarketplaceController extends Controller
                     'task_assignments.started_at',
                     'task_assignments.completed_at',
                     'users.id as helper_id',
+                    DB::raw('CASE WHEN profiles.profile_photo IS NULL THEN 0 ELSE 1 END AS helper_has_photo'),
                     'users.name as helper_name',
                     'profiles.headline',
                 ])
@@ -122,6 +124,8 @@ class MarketplaceController extends Controller
             'province' => ['required', 'string', 'max:100'],
             'postal_code' => ['required', 'string', 'max:20'],
             'country' => ['required', 'string', 'max:100'],
+            ...JobLocation::rules(),
+            'share_phone' => ['sometimes', 'boolean'],
             'scheduled_date' => TaskScheduleDate::rules($request),
             'scheduled_start_time' => ['required', 'date_format:H:i'],
             'scheduled_end_time' => ['nullable', 'date_format:H:i', 'after:scheduled_start_time'],
@@ -143,6 +147,8 @@ class MarketplaceController extends Controller
                 'province' => $validated['province'],
                 'postal_code' => strtoupper($validated['postal_code']),
                 'country' => $validated['country'],
+                'latitude' => $validated['latitude'],
+                'longitude' => $validated['longitude'],
                 'is_default' => false,
                 'created_at' => $now,
                 'updated_at' => $now,
@@ -167,6 +173,9 @@ class MarketplaceController extends Controller
                 'province' => $validated['province'],
                 'postal_code' => strtoupper($validated['postal_code']),
                 'country' => $validated['country'],
+                'latitude' => $validated['latitude'],
+                'longitude' => $validated['longitude'],
+                'share_phone' => $validated['share_phone'] ?? false,
                 'published_at' => null,
                 'created_at' => $now,
                 'updated_at' => $now,
@@ -220,6 +229,8 @@ class MarketplaceController extends Controller
             'province' => ['required', 'string', 'max:100'],
             'postal_code' => ['required', 'string', 'max:20'],
             'country' => ['required', 'string', 'max:100'],
+            ...JobLocation::rules(),
+            'share_phone' => ['sometimes', 'boolean'],
             'scheduled_date' => TaskScheduleDate::rules($request),
             'scheduled_start_time' => ['required', 'date_format:H:i'],
             'scheduled_end_time' => ['nullable', 'date_format:H:i', 'after:scheduled_start_time'],
@@ -252,7 +263,6 @@ class MarketplaceController extends Controller
             DB::table('tasks')->where('id', $taskId)->update(array_merge($details, [
                 'address_id' => $addressId, 'postal_code' => strtoupper($validated['postal_code']),
                 'status' => 'pending_approval', 'published_at' => null, 'updated_at' => $now,
-                'latitude' => null, 'longitude' => null,
             ]));
             $assignments = DB::table('task_assignments')->where('task_id', $taskId)
                 ->whereIn('status', ['offered', 'accepted', 'confirmed'])->get();
@@ -708,7 +718,7 @@ class MarketplaceController extends Controller
             return $this->forbidden('This action is only available to Helper accounts.');
         }
 
-        $outcome = DB::transaction(function () use ($user, $assignmentId, $action) {
+        $outcome = DB::transaction(function () use ($request, $user, $assignmentId, $action) {
             $taskId = DB::table('task_assignments')->where('id', $assignmentId)
                 ->where('helper_id', $user->id)->value('task_id');
             $task = $taskId ? DB::table('tasks')->where('id', $taskId)->lockForUpdate()->first() : null;
@@ -737,21 +747,53 @@ class MarketplaceController extends Controller
                 if (Carbon::parse($task->scheduled_date)->isAfter(now()->startOfDay())) {
                     return ['error' => 'This job cannot be started before its scheduled date.', 'status' => 422];
                 }
+                $locationVerified = $task->latitude !== null && $task->longitude !== null;
+                if ($locationVerified) {
+                    $position = $request->validate([
+                        ...JobLocation::rules(),
+                        'accuracy' => ['required', 'numeric', 'between:0,'.JobLocation::MAX_ACCURACY_METRES],
+                    ], [
+                        'latitude.required' => 'Share your current GPS location to start the job.',
+                        'longitude.required' => 'Share your current GPS location to start the job.',
+                        'accuracy.between' => 'GPS accuracy is too low. Turn on precise location and try again.',
+                    ]);
+                    $distance = JobLocation::distanceMetres(
+                        (float) $position['latitude'], (float) $position['longitude'],
+                        (float) $task->latitude, (float) $task->longitude,
+                    );
+                    if ($distance > JobLocation::CHECK_IN_RADIUS_METRES) {
+                        return ['error' => 'You are too far from the task location. Try again when you arrive.', 'status' => 422];
+                    }
+                }
                 DB::table('task_assignments')->where('id', $assignmentId)->update([
                     'status' => 'in_progress', 'started_at' => $now, 'updated_at' => $now,
                 ]);
                 DB::table('tasks')->where('id', $task->id)->update([
                     'status' => 'in_progress', 'updated_at' => $now,
                 ]);
-                $this->recordStatusChange($task->id, $user->id, 'scheduled', 'in_progress', 'Helper started the job.');
+                $this->recordStatusChange($task->id, $user->id, 'scheduled', 'in_progress', $locationVerified ? 'Helper checked in at the task location and started the job.' : 'Helper started the job.');
+                $message = $user->name.($locationVerified ? ' has arrived and started work on “' : ' started work on “').$task->title.'”.';
+                if ($locationVerified) {
+                    DB::table('messages')->insert([
+                        'task_id' => $task->id,
+                        'sender_id' => $user->id,
+                        'recipient_id' => $task->customer_id,
+                        'message' => $message,
+                        'is_system_message' => true,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                }
                 InAppNotification::send(
                     (int) $task->customer_id,
-                    'job_started',
-                    'Your job has started',
-                    $user->name.' started work on “'.$task->title.'”.',
+                    $locationVerified ? 'helper_checked_in' : 'job_started',
+                    $locationVerified ? 'Your Helper has arrived' : 'Your job has started',
+                    $message,
                     '/dashboard',
-                    ['task_id' => $task->id]
+                    ['task_id' => $task->id],
+                    email: $locationVerified,
                 );
+
                 return ['message' => 'Job started. The Customer can now see that work is in progress.'];
             }
 
@@ -795,6 +837,7 @@ class MarketplaceController extends Controller
             ->join('tasks', 'task_assignments.task_id', '=', 'tasks.id')
             ->join('service_categories', 'tasks.service_category_id', '=', 'service_categories.id')
             ->join('users as customers', 'tasks.customer_id', '=', 'customers.id')
+            ->leftJoin('profiles as customer_profiles', 'customer_profiles.user_id', '=', 'customers.id')
             ->leftJoin('addresses', 'tasks.address_id', '=', 'addresses.id')
             ->where('task_assignments.helper_id', $user->id)
             ->whereIn('task_assignments.status', $assignmentStatuses)
@@ -818,15 +861,21 @@ class MarketplaceController extends Controller
                 'tasks.scheduled_start_time',
                 'tasks.scheduled_end_time',
                 'tasks.is_time_flexible',
+                'tasks.latitude',
+                'tasks.longitude',
                 'tasks.city',
                 'tasks.province',
                 'tasks.country',
                 'service_categories.name as service_name',
                 'service_categories.slug as service_slug',
                 'customers.name as customer_name',
-                DB::raw($includePrivateAddress ? 'addresses.address_line_1 as address_line_1' : 'NULL as address_line_1'),
-                DB::raw($includePrivateAddress ? 'addresses.address_line_2 as address_line_2' : 'NULL as address_line_2'),
-                DB::raw($includePrivateAddress ? 'addresses.postal_code as address_postal_code' : 'NULL as address_postal_code'),
+                'customers.id as customer_id',
+                DB::raw("CASE WHEN tasks.share_phone = 1 AND task_assignments.status IN ('confirmed', 'in_progress') THEN customers.phone ELSE NULL END AS customer_phone"),
+                DB::raw("CASE WHEN customer_profiles.profile_photo IS NOT NULL AND task_assignments.status IN ('confirmed', 'in_progress', 'awaiting_completion', 'completed') THEN 1 ELSE 0 END AS customer_has_photo"),
+                DB::raw('CASE WHEN tasks.latitude IS NULL OR tasks.longitude IS NULL THEN 0 ELSE 1 END AS requires_location_check'),
+                DB::raw($includePrivateAddress ? "CASE WHEN task_assignments.status <> 'accepted' THEN addresses.address_line_1 END as address_line_1" : 'NULL as address_line_1'),
+                DB::raw($includePrivateAddress ? "CASE WHEN task_assignments.status <> 'accepted' THEN addresses.address_line_2 END as address_line_2" : 'NULL as address_line_2'),
+                DB::raw($includePrivateAddress ? "CASE WHEN task_assignments.status <> 'accepted' THEN addresses.postal_code END as address_postal_code" : 'NULL as address_postal_code'),
             ])
             ->orderBy('tasks.scheduled_date')
             ->orderBy('tasks.scheduled_start_time')

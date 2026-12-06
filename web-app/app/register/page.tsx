@@ -22,6 +22,7 @@ export default function RegisterPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [photo, setPhoto] = useState<File | null>(null);
   const [password, setPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] =
     useState("");
@@ -42,6 +43,7 @@ export default function RegisterPage() {
     if (
       !name.trim() ||
       !email.trim() ||
+      !photo ||
       !password ||
       !passwordConfirmation
     ) {
@@ -71,25 +73,20 @@ export default function RegisterPage() {
     try {
       setLoading(true);
 
-      const response = await fetch(
-        `${API_URL}/register`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
+      const form = new FormData();
+      form.append("name", name.trim());
+      form.append("email", email.trim());
+      form.append("phone", phone.trim());
+      form.append("password", password);
+      form.append("password_confirmation", passwordConfirmation);
+      form.append("role", role);
+      form.append("profile_photo", photo);
 
-          body: JSON.stringify({
-            name: name.trim(),
-            email: email.trim(),
-            phone: phone.trim() || null,
-            password,
-            password_confirmation: passwordConfirmation,
-            role,
-          }),
-        }
-      );
+      const response = await fetch(`${API_URL}/register`, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body: form,
+      });
 
       const result: RegisterResponse =
         await response.json();
@@ -512,6 +509,28 @@ export default function RegisterPage() {
               )}
 
               {/* TERMS */}
+
+              <label className="block space-y-2 text-sm font-bold text-[#082f5b]">
+                <span>Profile photo <span className="text-red-600">*</span></span>
+                <input
+                  required
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    if (file && (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 2 * 1024 * 1024)) {
+                      event.target.value = "";
+                      setPhoto(null);
+                      setError("Choose a JPG, PNG, or WebP photo no larger than 2 MB.");
+                      return;
+                    }
+                    setError("");
+                    setPhoto(file);
+                  }}
+                  className="block w-full min-w-0 rounded-xl border border-slate-200 bg-white p-2 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-3 file:py-2 file:font-bold file:text-emerald-800"
+                />
+                <span className="block font-normal text-slate-600">JPG, PNG, or WebP, up to 2 MB. People matched with you can see this photo.</span>
+              </label>
 
               <label className="flex cursor-pointer items-start gap-3">
 

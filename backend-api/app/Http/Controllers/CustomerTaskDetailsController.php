@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\JobLocation;
 use App\Support\TaskScheduleDate;
 
 use App\Support\InAppNotification;
@@ -32,6 +33,8 @@ class CustomerTaskDetailsController extends Controller
             'province' => ['required', 'string', 'max:100'],
             'postal_code' => ['required', 'string', 'max:20'],
             'country' => ['required', 'string', 'max:100'],
+            ...JobLocation::rules(),
+            'share_phone' => ['sometimes', 'boolean'],
             'scheduled_date' => TaskScheduleDate::rules($request),
             'scheduled_start_time' => ['required', 'date_format:H:i'],
             'scheduled_end_time' => ['nullable', 'date_format:H:i', 'after:scheduled_start_time'],
@@ -68,7 +71,6 @@ class CustomerTaskDetailsController extends Controller
             DB::table('tasks')->where('id', $taskId)->update(array_merge($details, [
                 'address_id' => $addressId, 'postal_code' => strtoupper($validated['postal_code']),
                 'status' => 'pending_approval', 'published_at' => null, 'updated_at' => $now,
-                'latitude' => null, 'longitude' => null,
             ]));
             $assignments = DB::table('task_assignments')->where('task_id', $taskId)
                 ->whereIn('status', ['offered', 'accepted', 'confirmed'])->get();

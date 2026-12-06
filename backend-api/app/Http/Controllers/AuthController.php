@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -53,6 +54,7 @@ class AuthController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'profile_photo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=4096,max_height=4096'],
 
             'email' => [
                 'required',
@@ -81,19 +83,34 @@ class AuthController extends Controller
             ],
         ]);
 
-        $user = DB::transaction(function () use ($validated, $confirmation): User {
-            $user = User::create([
-                'name' => $validated['name'],
-                'email' => $validated['email'],
-                'phone' => $validated['phone'] ?? null,
-                'password' => $validated['password'],
-                'role' => $validated['role'],
-                'status' => 'active',
-            ]);
-            $confirmation->start($user);
+        $disk = Storage::disk('local');
+        $photoPath = $disk->putFile('profile-photos', $validated['profile_photo']);
+        abort_unless($photoPath, 503, 'Could not save your profile photo. Try again.');
 
-            return $user;
-        }, 3);
+        try {
+            $user = DB::transaction(function () use ($validated, $confirmation, $photoPath): User {
+                $user = User::create([
+                    'name' => $validated['name'],
+                    'email' => $validated['email'],
+                    'phone' => $validated['phone'] ?? null,
+                    'password' => $validated['password'],
+                    'role' => $validated['role'],
+                    'status' => 'active',
+                ]);
+                DB::table('profiles')->insert([
+                    'user_id' => $user->id,
+                    'profile_photo' => $photoPath,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                $confirmation->start($user);
+
+                return $user;
+            }, 3);
+        } catch (\Throwable $exception) {
+            $disk->delete($photoPath);
+            throw $exception;
+        }
 
         return response()->json([
             'success' => true,

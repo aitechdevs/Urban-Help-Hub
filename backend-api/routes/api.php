@@ -230,3 +230,5 @@ require __DIR__.'/account-email-confirmation.php';
 require __DIR__.'/helper-profile.php';
 
 require __DIR__.'/platform-settings.php';
+
+require __DIR__.'/profile-photos.php';
