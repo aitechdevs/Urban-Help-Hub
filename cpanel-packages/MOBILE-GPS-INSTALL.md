@@ -2,7 +2,7 @@
 
 This website update includes the Customer profile approval shortcut and mobile task location improvements. It waits up to 30 seconds for a current GPS reading with reported accuracy of 100 metres or better. It gives separate messages for denied access, an approximate reading, an unavailable fix, and timeout. Customers can cancel the GPS lookup and enter a map pin instead.
 
-Upload `cpanel-mobile-gps-frontend.zip` to your cPanel home folder and run this in cPanel Terminal.
+Download the corrected `cpanel-mobile-gps-frontend.zip` from the same revision as this guide. The original archive used owner-only permissions, which could cause a 403. Replace any earlier ZIP in your cPanel home folder and run this in cPanel Terminal to install or repair the update.
 
 ```bash
 (
@@ -19,6 +19,14 @@ Upload `cpanel-mobile-gps-frontend.zip` to your cPanel home folder and run this 
 
   unzip -oq "$zip" '_next/*'
   unzip -oq "$zip" -x '_next/*'
+
+  # Repair permissions on files and directories listed in this package.
+  unzip -Z1 "$zip" | while IFS= read -r path; do
+    case "$path" in
+      */) chmod 755 "./${path%/}" ;;
+      *)  chmod 644 "./$path" ;;
+    esac
+  done
 )
 ```
 
