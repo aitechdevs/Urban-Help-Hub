@@ -33,6 +33,7 @@ type Stats = {
   platform_revenue: number;
   settlement_currency?: string;
   pending_tasks: number;
+  pending_customer_profiles?: number;
 };
 
 type AdminTask = {
@@ -422,7 +423,12 @@ export default function AdminDashboardPage() {
         const taskId = /^#approval-task-([1-9]\d*)$/.exec(window.location.hash)?.[1];
         const taskQuery = taskId ? `&task_id=${taskId}` : "";
         const [dashboardData, helpersData, paymentsData, tasksData] = await Promise.all([
-          loadAdminResource<DashboardData>("dashboard", "dashboard summary", token, signal),
+          loadAdminResource<DashboardData>("review/summary", "dashboard summary", token, signal).catch((error: unknown) => {
+            if (error instanceof AdminRequestError && error.status === 404) {
+              return loadAdminResource<DashboardData>("dashboard", "dashboard summary", token, signal);
+            }
+            throw error;
+          }),
           loadAdminResource<Helper[]>(`helpers?status=${filter}`, "helper applications", token, signal),
           loadAdminResource<PaymentRecord[]>("payments", "payment activity", token, signal),
           loadAdminResource<AdminTask[]>(`tasks?status=pending_approval${taskQuery}`, "task approvals", token, signal),
@@ -686,6 +692,13 @@ export default function AdminDashboardPage() {
       />
 
       <SidebarButton
+        icon="users"
+        label="Customer profile approvals"
+        badge={stats.pending_customer_profiles}
+        onClick={() => window.location.assign("/admin/profile-approvals/")}
+      />
+
+      <SidebarButton
         icon="tasks"
         label="Tasks"
         badge={stats.pending_tasks}
@@ -908,6 +921,20 @@ export default function AdminDashboardPage() {
                 action="Manage Helpers"
               />
             </div>
+
+            <section className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="customer-profile-approvals">
+              <div>
+                <h2 id="customer-profile-approvals" className="font-bold text-[#082f5b]">Customer profile approvals</h2>
+                {stats.pending_customer_profiles !== undefined && (
+                  <p className="mt-1 text-sm text-slate-600">
+                    {stats.pending_customer_profiles === 1 ? "1 Customer profile waiting for review" : `${stats.pending_customer_profiles} Customer profiles waiting for review`}
+                  </p>
+                )}
+              </div>
+              <a href="/admin/profile-approvals/" className="inline-flex min-h-11 items-center rounded-xl bg-[#082f5b] px-4 text-sm font-bold text-white">
+                Review Customer profiles
+              </a>
+            </section>
 
             <div id="helper-review-queue" className="mt-8 scroll-mt-24 rounded-3xl border border-slate-200 bg-white shadow-sm">
               <div className="border-b border-slate-100 p-5 sm:p-7">

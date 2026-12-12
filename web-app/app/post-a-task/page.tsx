@@ -6,7 +6,7 @@ import RegionSelector from "@/components/RegionSelector";
 import { formatMoney, getStoredUser, REGIONS } from "@/lib/regions";
 import { API_URL } from "@/lib/api";
 import SiteLogo from "@/components/SiteLogo";
-import { currentJobLocation, jobDirections } from "@/lib/job-location";
+import { coordinatesFromMapPin, currentJobLocation, jobDirections } from "@/lib/job-location";
 
 type Category = { id: number; name: string; slug: string; description?: string | null };
 type ScheduleTimezones = {
@@ -57,6 +57,9 @@ export default function PostATaskPage() {
   const [loading, setLoading] = useState(true);
   const [locating, setLocating] = useState(false);
   const [locationConfirmed, setLocationConfirmed] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const [mapPin, setMapPin] = useState("");
+  const [pendingProfileId, setPendingProfileId] = useState<number | null>(null);
   const [eligibility, setEligibility] = useState<{ ready: boolean; missing: string[] } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -96,6 +99,8 @@ export default function PostATaskPage() {
         const profile = await profileResponse.json();
         if (!profileResponse.ok) throw new Error(profile.message || "Unable to check your Customer profile.");
         setEligibility(profile.data.eligibility);
+        const pendingId = Number(profile.data.pending?.id);
+        if (Number.isSafeInteger(pendingId) && pendingId > 0) setPendingProfileId(pendingId);
         if (requestedTask !== null) {
           const taskResponse = await fetch(`${API_URL}/customer/tasks`, {
             headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
@@ -143,26 +148,38 @@ export default function PostATaskPage() {
     if (addressChanged || key === "latitude" || key === "longitude") setLocationConfirmed(false);
     setForm((current) => ({
       ...current,
-      ...(addressChanged ? { latitude: "", longitude: "" } : {}),
       [key]: value,
     }));
   }
 
+  function setPin(latitude: number, longitude: number) {
+    setLocationConfirmed(false);
+    setForm((current) => ({ ...current, latitude: latitude.toFixed(7), longitude: longitude.toFixed(7) }));
+  }
+
   async function locateTask() {
     setLocating(true);
-    setLocationConfirmed(false);
-    setError("");
+    setLocationError("");
     try {
       const position = await currentJobLocation();
-      if (position.accuracy > 100) throw new Error("GPS accuracy is too low. Turn on precise location or enter the map coordinates.");
-      setForm((current) => ({
-        ...current, latitude: position.latitude.toFixed(7), longitude: position.longitude.toFixed(7),
-      }));
+      if (position.accuracy > 100) throw new Error("GPS accuracy is too low. Turn on precise location or add a pin from Google Maps.");
+      setPin(position.latitude, position.longitude);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not get the task location.");
+      setLocationError(err instanceof Error ? err.message : "Could not get the task location.");
     } finally {
       setLocating(false);
     }
+  }
+
+  function useMapPin() {
+    const pin = coordinatesFromMapPin(mapPin);
+    if (!pin) {
+      setLocationError("Paste decimal coordinates or a full Google Maps URL containing the pin. For a short link, open it in a browser and copy the full URL, or copy the pin’s coordinates.");
+      return;
+    }
+
+    setLocationError("");
+    setPin(pin.latitude, pin.longitude);
   }
 
   function selectCategory(categoryId: number) {
@@ -219,19 +236,22 @@ export default function PostATaskPage() {
         {error && <div ref={errorRef} tabIndex={-1} role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 font-semibold text-red-700">{error}</div>}
         {eligibility && !eligibility.ready && (
           <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
-            <h2 className="text-lg font-bold">Complete your profile to post a task</h2>
+            <h2 className="text-lg font-bold">{pendingProfileId ? "Your Customer profile is awaiting Admin approval" : "Complete your profile to post a task"}</h2>
             <ul className="mt-2 list-disc space-y-1 pl-5">{eligibility.missing.map((item) => <li key={item}>{item}</li>)}</ul>
             <div className="mt-3 flex flex-wrap gap-3 font-bold underline">
               {eligibility.missing.includes("A profile photo") && <a href="/account/photo/">Upload profile photo</a>}
-              <a href="/customer/profile/">Edit Customer profile</a>
+              <a href={pendingProfileId ? `/customer/profile/#request-${pendingProfileId}` : "/customer/profile/"}>{pendingProfileId ? "View pending profile request" : "Edit Customer profile"}</a>
             </div>
           </section>
         )}
+        <a href="#task-location" className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-[#082f5b]">
+          Go to task location
+        </a>
         <Card number="1" title="Choose a service" subtitle="Only active UrbanHelpHub services are shown.">{loading ? <p className="text-slate-500">Loading services...</p> : <div className="grid gap-3 sm:grid-cols-2">{categories.map((category) => { const active = form.service_category_id === category.id; return <button type="button" key={category.id} onClick={() => selectCategory(category.id)} className={`rounded-2xl border p-4 text-left transition ${active ? "border-[var(--green)] bg-emerald-50 ring-2 ring-emerald-100" : "border-slate-200 hover:bg-slate-50"}`}><span className="font-black text-[var(--navy)]">{category.name}</span><span className="mt-1 block text-sm leading-5 text-slate-500">{category.description}</span></button>; })}</div>}</Card>
         <Card number="2" title="Task details" subtitle="Give Helpers enough information to make a confident decision."><Field label="Short task title"><input required maxLength={180} value={form.title} onChange={(e) => update("title", e.target.value)} placeholder="Example: Deep clean a two-bedroom apartment" className="input" /></Field><Field label="Description"><textarea required minLength={10} maxLength={5000} rows={6} value={form.description} onChange={(e) => update("description", e.target.value)} placeholder="Describe the work, size, access, equipment and anything the Helper should know." className="input resize-none" /></Field></Card>
-        <Card number="3" title="Location" subtitle="Matched Helpers can see the GPS pin before accepting. The written street address is shared after you confirm a Helper.">
+        <Card id="task-location" number="3" title="Task location" subtitle="Matched Helpers can see the GPS pin before accepting. The written street address is shared after you confirm a Helper.">
           <fieldset disabled={locating} className="min-w-0 space-y-4">
-            <Field label="Task address"><input required value={form.address_line_1} onChange={(e) => update("address_line_1", e.target.value)} placeholder="Street address and unit" className="input" /></Field>
+            <Field label="Task address"><input required autoComplete="street-address" value={form.address_line_1} onChange={(e) => update("address_line_1", e.target.value)} placeholder="Street address and unit" className="input" /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="City"><input required value={form.city} onChange={(e) => update("city", e.target.value)} className="input" /></Field>
               <Field label="Province / state"><input required value={form.province} onChange={(e) => update("province", e.target.value)} className="input" /></Field>
@@ -240,10 +260,22 @@ export default function PostATaskPage() {
             </div>
             <div className="space-y-3 rounded-xl border border-slate-200 p-4">
               <p className="text-sm font-bold text-[var(--navy)]">Confirm the task GPS location</p>
-              <p className="text-sm text-slate-600">Use your current location if you’re at the site, or enter the latitude and longitude from your map.</p>
-              <button type="button" onClick={locateTask} className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm font-bold text-[var(--navy)]">
-                {locating ? "Finding location…" : "Use my GPS location"}
-              </button>
+              <p className="text-sm text-slate-600">Use your phone’s GPS if you’re at the task address. For a different address, find it on Google Maps and paste the pin.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={locateTask} className="min-h-11 rounded-xl bg-[#082f5b] px-3 text-sm font-bold text-white">
+                  {locating ? "Finding location…" : "Use my current location"}
+                </button>
+                <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([form.address_line_1, form.city, form.province, form.postal_code, form.country].filter(Boolean).join(", "))}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-xl border border-slate-300 px-3 text-sm font-bold text-[#082f5b]">
+                  Find address in Google Maps
+                </a>
+              </div>
+              <Field label="Google Maps link or coordinates">
+                <input value={mapPin} onChange={(event) => setMapPin(event.target.value)} className="input min-w-0" placeholder="Paste a full URL or latitude, longitude" onKeyDown={(event) => {
+                  if (event.key === "Enter") { event.preventDefault(); useMapPin(); }
+                }} />
+              </Field>
+              <button type="button" onClick={useMapPin} disabled={!mapPin.trim()} className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm font-bold text-[#082f5b] disabled:opacity-50">Use this pin</button>
+              {locationError && <p role="alert" className="text-sm text-red-700">{locationError}</p>}
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Latitude"><input required type="number" min={-90} max={90} step="any" value={form.latitude} onChange={(e) => update("latitude", e.target.value)} className="input" /></Field>
                 <Field label="Longitude"><input required type="number" min={-180} max={180} step="any" value={form.longitude} onChange={(e) => update("longitude", e.target.value)} className="input" /></Field>
@@ -271,6 +303,6 @@ export default function PostATaskPage() {
   </main>;
 }
 
-function Card({ number, title, subtitle, children }: { number: string; title: string; subtitle: string; children: React.ReactNode }) { return <section className="rounded-[28px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8"><div className="mb-6 flex gap-4"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--navy)] font-black text-white">{number}</span><div><h2 className="text-xl font-black text-[var(--navy)]">{title}</h2><p className="mt-1 text-sm text-slate-500">{subtitle}</p></div></div><div className="space-y-4">{children}</div></section>; }
+function Card({ id, number, title, subtitle, children }: { id?: string; number: string; title: string; subtitle: string; children: React.ReactNode }) { return <section id={id} className="scroll-mt-4 rounded-[28px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8"><div className="mb-6 flex gap-4"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--navy)] font-black text-white">{number}</span><div><h2 className="text-xl font-black text-[var(--navy)]">{title}</h2><p className="mt-1 text-sm text-slate-500">{subtitle}</p></div></div><div className="space-y-4">{children}</div></section>; }
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block min-w-0"><span className="mb-2 block text-sm font-black text-slate-700">{label}</span>{children}</label>; }
 function Summary({ label, value }: { label: string; value: string }) { return <div className="mt-5 border-b border-slate-100 pb-4"><p className="text-xs font-black uppercase tracking-wide text-slate-400">{label}</p><p className="mt-1 font-black text-[var(--navy)]">{value}</p></div>; }
