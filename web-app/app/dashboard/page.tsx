@@ -310,6 +310,8 @@ export default function CustomerDashboard() {
                 onClick={() => setMenuOpen((value) => !value)}
                 className="grid h-11 w-11 place-items-center rounded-full bg-[var(--navy)] font-black text-white"
                 aria-label="Account menu"
+                aria-expanded={menuOpen}
+                aria-controls="customer-account-menu"
               >
                 <ProfileAvatar userId={user.id} name={user.name} size="size-11" />
               </button>
@@ -320,6 +322,8 @@ export default function CustomerDashboard() {
               onClick={() => setMenuOpen((value) => !value)}
               className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 text-2xl text-[var(--navy)] lg:hidden"
               aria-label="Open menu"
+              aria-expanded={menuOpen}
+              aria-controls="customer-account-menu"
             >
               ☰
             </button>
@@ -327,7 +331,7 @@ export default function CustomerDashboard() {
         </div>
 
         {menuOpen && (
-          <div className="absolute right-4 top-[68px] w-[280px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+          <div id="customer-account-menu" className="absolute right-4 top-[68px] max-h-[calc(100dvh-5.25rem)] w-[calc(100%-2rem)] max-w-[280px] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
 
             <div className="border-b border-slate-100 p-5">
               <p className="font-black text-[var(--navy)]">
@@ -362,10 +366,17 @@ export default function CustomerDashboard() {
               </a>
 
               <a
-                href="#profile"
+                href="/customer/profile/"
                 className="rounded-xl px-4 py-3 text-sm font-bold hover:bg-slate-50"
               >
-                Account settings
+                Edit profile
+              </a>
+
+              <a
+                href="/account/photo/?from=customer-dashboard"
+                className="rounded-xl px-4 py-3 text-sm font-bold hover:bg-slate-50"
+              >
+                Change profile photo
               </a>
 
               <button
@@ -565,37 +576,24 @@ export default function CustomerDashboard() {
               <EditableProfilePhoto userId={user.id} name={user.name} size="size-12" />
             </div>
 
-            <div className="mt-6 grid gap-4 text-sm">
-              <div className="border-b border-slate-100 pb-4">
-                <div className="text-slate-400">
-                  Name
+            <dl className="mt-5 divide-y divide-slate-100 text-sm">
+              {[
+                { label: "Name", value: user.name, field: "name", action: "Edit name" },
+                { label: "Email", value: user.email, field: "email", action: "Edit email" },
+                { label: "Phone", value: user.phone || "Not added", field: "phone", action: "Edit phone" },
+              ].map(({ label, value, field, action }) => (
+                <div key={field} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                  <div className="min-w-0">
+                    <dt className="text-slate-600">{label}</dt>
+                    <dd className="mt-1 font-bold text-slate-700 [overflow-wrap:anywhere]">{value}</dd>
+                  </div>
+                  <a href={`/customer/profile/#field-${field}`} className="inline-flex min-h-11 items-center font-bold text-[#087138] underline">{action}</a>
                 </div>
-
-                <div className="mt-1 font-bold text-slate-700">
-                  {user.name}
-                </div>
-              </div>
-
-              <div className="border-b border-slate-100 pb-4">
-                <div className="text-slate-400">
-                  Email
-                </div>
-
-                <div className="mt-1 break-all font-bold text-slate-700">
-                  {user.email}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-slate-400">
-                  Phone
-                </div>
-
-                <div className="mt-1 font-bold text-slate-700">
-                  {user.phone || "Not added"}
-                </div>
-              </div>
-            </div>
+              ))}
+            </dl>
+            <a href="/customer/profile/#field-address_line_1" className="inline-flex min-h-11 items-center border-t border-slate-100 text-sm font-bold text-[#087138] underline">
+              Edit address and location
+            </a>
           </article>
 
           <article
