@@ -561,7 +561,10 @@ export default function CustomerDashboard() {
                 </h2>
               </div>
 
-              <ProfileAvatar userId={user.id} name={user.name} size="size-12" />
+              <div className="flex shrink-0 flex-col items-center">
+                <ProfileAvatar userId={user.id} name={user.name} size="size-12" />
+                <a href="/account/photo/?from=customer-dashboard" className="inline-flex min-h-11 items-center text-center text-xs font-bold text-[var(--navy)] underline">Change profile photo</a>
+              </div>
             </div>
 
             <div className="mt-6 grid gap-4 text-sm">
