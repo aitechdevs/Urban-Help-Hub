@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { API_URL } from "@/lib/api";
+import { PHOTO_TYPES, prepareProfilePhoto, validateProfilePhoto } from "@/lib/profile-photo";
 
 type AccountRole = "customer" | "helper";
 
@@ -80,7 +81,7 @@ export default function RegisterPage() {
       form.append("password", password);
       form.append("password_confirmation", passwordConfirmation);
       form.append("role", role);
-      form.append("profile_photo", photo);
+      form.append("profile_photo", await prepareProfilePhoto(photo));
 
       const response = await fetch(`${API_URL}/register`, {
         method: "POST",
@@ -515,13 +516,14 @@ export default function RegisterPage() {
                 <input
                   required
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept={PHOTO_TYPES}
                   onChange={(event) => {
                     const file = event.target.files?.[0] ?? null;
-                    if (file && (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 2 * 1024 * 1024)) {
+                    const validationMessage = file ? validateProfilePhoto(file) : "";
+                    if (validationMessage) {
                       event.target.value = "";
                       setPhoto(null);
-                      setError("Choose a JPG, PNG, or WebP photo no larger than 2 MB.");
+                      setError(validationMessage);
                       return;
                     }
                     setError("");
@@ -529,7 +531,7 @@ export default function RegisterPage() {
                   }}
                   className="block w-full min-w-0 rounded-xl border border-slate-200 bg-white p-2 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-3 file:py-2 file:font-bold file:text-emerald-800"
                 />
-                <span className="block font-normal text-slate-600">JPG, PNG, or WebP, up to 2 MB. People matched with you can see this photo.</span>
+                <span className="block font-normal text-slate-600">JPG, PNG and WebP work across devices. Larger photos are resized before upload. People matched with you can see this photo.</span>
               </label>
 
               <label className="flex cursor-pointer items-start gap-3">

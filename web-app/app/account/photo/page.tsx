@@ -102,7 +102,7 @@ export default function AccountPhotoPage() {
               className="block w-full min-w-0 rounded-xl border border-slate-200 p-2 file:mr-2 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-3 file:py-2"
             />
           </label>
-          <p className="text-sm text-slate-600">{preview ? "Preview selected. Save to update your profile." : "JPG, PNG or WebP, up to 2 MB."}</p>
+          <p className="text-sm text-slate-600">{preview ? "Preview selected. Save to update your profile." : "JPG, PNG and WebP work across devices. Larger photos are resized before upload."}</p>
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex flex-wrap items-center gap-4">
             <button type="submit" disabled={busy || !preview} className="min-h-11 rounded-xl bg-[#082f5b] px-4 text-sm font-bold text-white disabled:opacity-50">{busy ? "Saving…" : "Save photo"}</button>
