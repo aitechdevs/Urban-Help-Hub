@@ -8,6 +8,7 @@ import { formatMoney, storedCurrency } from "@/lib/regions";
 import { useLanguage } from "@/components/LanguageProvider";
 import { API_URL } from "@/lib/api";
 import PlatformFooterDetails from "@/components/PlatformFooterDetails";
+import EditableProfilePhoto from "@/components/EditableProfilePhoto";
 import ProfileAvatar from "@/components/ProfileAvatar";
 import { currentJobLocation, jobDirections } from "@/lib/job-location";
 import { PayPalAccount } from "@/components/PayPalPayment";
@@ -696,9 +697,7 @@ export default function HelperDashboardPage() {
                 </p>
               </div>
 
-              <a href="/account/photo/" aria-label="Change profile photo" title="Change profile photo" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full ring-emerald-200 hover:ring-2 focus-visible:outline-2 focus-visible:outline-offset-2">
-                <ProfileAvatar userId={data.profile?.profile_photo ? data.user.id : undefined} name={data.user.name} />
-              </a>
+              <EditableProfilePhoto userId={data.user.id} name={data.user.name} />
 
               <button
                 type="button"
@@ -724,12 +723,9 @@ export default function HelperDashboardPage() {
         {mobileMenuOpen && (
           <div className="max-h-[calc(100dvh-5rem)] overflow-y-auto border-t border-slate-100 bg-white px-5 py-4 xl:hidden">
             <div className="space-y-1">
-              <div className="mb-3 flex items-center gap-3 font-bold text-[#082f5b]">
-                <ProfileAvatar userId={data.profile?.profile_photo ? data.user.id : undefined} name={data.user.name} />
-                <div>
-                  <span className="block">{data.user.name}</span>
-                  <a href="/account/photo/" className="inline-flex min-h-11 items-center text-sm underline">Change profile photo</a>
-                </div>
+              <div className="mb-3 space-y-1 font-bold text-[#082f5b]">
+                <p>{data.user.name}</p>
+                <EditableProfilePhoto userId={data.user.id} name={data.user.name} showLabel />
               </div>
 
               <button

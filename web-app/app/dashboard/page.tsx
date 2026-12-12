@@ -10,6 +10,7 @@ import { API_URL } from "@/lib/api";
 import PlatformFooterDetails from "@/components/PlatformFooterDetails";
 import Link from "next/link";
 import PayPalPayment from "@/components/PayPalPayment";
+import EditableProfilePhoto from "@/components/EditableProfilePhoto";
 import ProfileAvatar from "@/components/ProfileAvatar";
 
 type User = {
@@ -561,10 +562,7 @@ export default function CustomerDashboard() {
                 </h2>
               </div>
 
-              <div className="flex shrink-0 flex-col items-center">
-                <ProfileAvatar userId={user.id} name={user.name} size="size-12" />
-                <a href="/account/photo/?from=customer-dashboard" className="inline-flex min-h-11 items-center text-center text-xs font-bold text-[var(--navy)] underline">Change profile photo</a>
-              </div>
+              <EditableProfilePhoto userId={user.id} name={user.name} size="size-12" />
             </div>
 
             <div className="mt-6 grid gap-4 text-sm">

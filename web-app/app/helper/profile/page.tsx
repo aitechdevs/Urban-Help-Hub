@@ -3,7 +3,7 @@
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import SiteLogo from "@/components/SiteLogo";
-import ProfileAvatar from "@/components/ProfileAvatar";
+import EditableProfilePhoto from "@/components/EditableProfilePhoto";
 import { API_URL } from "@/lib/api";
 
 const provinces = [
@@ -153,11 +153,7 @@ function Editor({ account }: { account: HelperData }) {
         <form id="profile" onSubmit={(event) => void saveProfile(event, "profile")} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
           <h2 className="text-xl font-bold">Profile details</h2>
           <div id="profile-photo" className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 p-3">
-            <ProfileAvatar userId={account.user.id} name={account.user.name} size="size-14" />
-            <div>
-              <p className="text-sm font-bold">Profile photo</p>
-              <a href="/account/photo/?from=helper-profile" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#082f5b] underline">Change profile photo</a>
-            </div>
+            <EditableProfilePhoto userId={account.user.id} name={account.user.name} size="size-14" showLabel />
           </div>
           <Field label="Phone number"><input className="input" name="phone" type="tel" autoComplete="tel" maxLength={30} defaultValue={profile.phone} /></Field>
           <Field label="Headline"><input className="input" name="headline" maxLength={120} defaultValue={profile.headline} /></Field>

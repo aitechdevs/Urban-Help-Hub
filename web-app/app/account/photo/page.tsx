@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import SiteLogo from "@/components/SiteLogo";
-import { API_URL } from "@/lib/api";
+import { PHOTO_TYPES, saveProfilePhoto, validateProfilePhoto } from "@/lib/profile-photo";
 
 function returnAfterSave(role: string) {
   const from = new URLSearchParams(window.location.search).get("from");
@@ -14,7 +13,6 @@ function returnAfterSave(role: string) {
 }
 
 export default function AccountPhotoPage() {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState("");
@@ -26,20 +24,13 @@ export default function AccountPhotoPage() {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const token = sessionStorage.getItem("urbanhelphub_token") || localStorage.getItem("urbanhelphub_token");
-    if (!token) { router.replace("/login/"); return; }
-
-    const form = new FormData(event.currentTarget);
+    const file = new FormData(event.currentTarget).get("profile_photo");
+    if (!(file instanceof File) || !file.size) return;
     setError("");
     setBusy(true);
     try {
-      const response = await fetch(`${API_URL}/profile-photos`, {
-        method: "POST", body: form, headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
-      });
-      if (response.status === 401) { router.replace("/login/"); return; }
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.errors?.profile_photo?.[0] || result.message || "Could not save your profile photo.");
-      window.location.assign(returnAfterSave(result.role));
+      const role = await saveProfilePhoto(file);
+      window.location.assign(returnAfterSave(role));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save your profile photo.");
     } finally {
@@ -60,16 +51,17 @@ export default function AccountPhotoPage() {
           <label className="block space-y-2 text-sm font-semibold">
             <span>Choose a photo of yourself</span>
             <input
-              required name="profile_photo" type="file" accept="image/jpeg,image/png,image/webp"
+              required name="profile_photo" type="file" accept={PHOTO_TYPES}
               disabled={busy}
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 setError("");
                 if (!file) { setPreview(""); return; }
-                if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 2 * 1024 * 1024) {
+                const validationMessage = validateProfilePhoto(file);
+                if (validationMessage) {
                   event.target.value = "";
                   setPreview("");
-                  setError("Choose a JPG, PNG or WebP photo up to 2 MB.");
+                  setError(validationMessage);
                   return;
                 }
                 setPreview(URL.createObjectURL(file));
