@@ -1,16 +1,61 @@
-export function currentJobLocation(): Promise<{ latitude: number; longitude: number; accuracy: number }> {
+type JobPosition = { latitude: number; longitude: number; accuracy: number };
+
+export function currentJobLocation(signal?: AbortSignal): Promise<JobPosition> {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error("GPS is unavailable on this device."));
+    const geolocation = navigator.geolocation;
+    if (!geolocation || !window.isSecureContext) {
+      reject(new Error("This browser cannot share a location on this page."));
+      return;
+    }
+    if (signal?.aborted) {
+      reject(signal.reason);
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: { latitude, longitude, accuracy } }) => resolve({ latitude, longitude, accuracy }),
-      (error) => reject(new Error(error.code === 1
-        ? "Allow location access for UrbanHelpHub in your browser, then try again."
-        : "Could not get your GPS location. Turn on location services and try again.")),
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 },
+    let watchId: number | undefined;
+    let sawApproximateLocation = false;
+    let gpsUnavailable = false;
+
+    function stop() {
+      window.clearTimeout(deadline);
+      if (watchId !== undefined) geolocation.clearWatch(watchId);
+      signal?.removeEventListener("abort", cancel);
+    }
+
+    function cancel() {
+      stop();
+      reject(signal?.reason);
+    }
+
+    const deadline = window.setTimeout(() => {
+      stop();
+      const message = sawApproximateLocation
+        ? "Your browser only supplied an approximate location. Enable precise location for your browser and try again."
+        : gpsUnavailable
+          ? "Your phone could not get a GPS fix. Move near a window or outdoors, then try again."
+          : "GPS took too long to respond. Move near a window or outdoors, then try again.";
+      reject(new Error(message));
+    }, 30_000);
+    signal?.addEventListener("abort", cancel, { once: true });
+
+    watchId = geolocation.watchPosition(
+      ({ coords: { latitude, longitude, accuracy } }) => {
+        if (accuracy > 100) {
+          sawApproximateLocation = true;
+          return;
+        }
+        stop();
+        resolve({ latitude, longitude, accuracy });
+      },
+      (error) => {
+        if (error.code === 1) {
+          stop();
+          reject(new Error("Chrome or your browser blocked location access. Allow location for urbanhelphub.com in your browser’s site permissions, then try again."));
+        } else if (error.code === 2) {
+          gpsUnavailable = true;
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 },
     );
   });
 }

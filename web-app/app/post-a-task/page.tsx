@@ -67,6 +67,8 @@ export default function PostATaskPage() {
   const [editTask, setEditTask] = useState<{ id: number; updatedAt: string } | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
+  const locationRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => locationRequest.current?.abort(), []);
   useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
@@ -158,15 +160,17 @@ export default function PostATaskPage() {
   }
 
   async function locateTask() {
+    const request = new AbortController();
+    locationRequest.current = request;
     setLocating(true);
     setLocationError("");
     try {
-      const position = await currentJobLocation();
-      if (position.accuracy > 100) throw new Error("GPS accuracy is too low. Turn on precise location or add a pin from Google Maps.");
+      const position = await currentJobLocation(request.signal);
       setPin(position.latitude, position.longitude);
     } catch (err) {
-      setLocationError(err instanceof Error ? err.message : "Could not get the task location.");
+      if (!request.signal.aborted) setLocationError(err instanceof Error ? err.message : "Could not get the task location.");
     } finally {
+      locationRequest.current = null;
       setLocating(false);
     }
   }
@@ -250,6 +254,12 @@ export default function PostATaskPage() {
         <Card number="1" title="Choose a service" subtitle="Only active UrbanHelpHub services are shown.">{loading ? <p className="text-slate-500">Loading services...</p> : <div className="grid gap-3 sm:grid-cols-2">{categories.map((category) => { const active = form.service_category_id === category.id; return <button type="button" key={category.id} onClick={() => selectCategory(category.id)} className={`rounded-2xl border p-4 text-left transition ${active ? "border-[var(--green)] bg-emerald-50 ring-2 ring-emerald-100" : "border-slate-200 hover:bg-slate-50"}`}><span className="font-black text-[var(--navy)]">{category.name}</span><span className="mt-1 block text-sm leading-5 text-slate-500">{category.description}</span></button>; })}</div>}</Card>
         <Card number="2" title="Task details" subtitle="Give Helpers enough information to make a confident decision."><Field label="Short task title"><input required maxLength={180} value={form.title} onChange={(e) => update("title", e.target.value)} placeholder="Example: Deep clean a two-bedroom apartment" className="input" /></Field><Field label="Description"><textarea required minLength={10} maxLength={5000} rows={6} value={form.description} onChange={(e) => update("description", e.target.value)} placeholder="Describe the work, size, access, equipment and anything the Helper should know." className="input resize-none" /></Field></Card>
         <Card id="task-location" number="3" title="Task location" subtitle="Matched Helpers can see the GPS pin before accepting. The written street address is shared after you confirm a Helper.">
+          {locating && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
+              <p role="status">Waiting for a precise GPS fix…</p>
+              <button type="button" onClick={() => locationRequest.current?.abort()} className="min-h-11 rounded-xl border border-slate-300 px-3 font-semibold">Cancel GPS</button>
+            </div>
+          )}
           <fieldset disabled={locating} className="min-w-0 space-y-4">
             <Field label="Task address"><input required autoComplete="street-address" value={form.address_line_1} onChange={(e) => update("address_line_1", e.target.value)} placeholder="Street address and unit" className="input" /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -275,7 +285,7 @@ export default function PostATaskPage() {
                 }} />
               </Field>
               <button type="button" onClick={useMapPin} disabled={!mapPin.trim()} className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm font-bold text-[#082f5b] disabled:opacity-50">Use this pin</button>
-              {locationError && <p role="alert" className="text-sm text-red-700">{locationError}</p>}
+              {locationError && <p role="alert" className="text-sm text-red-700">{locationError} You can also add the task pin from Google Maps.</p>}
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Latitude"><input required type="number" min={-90} max={90} step="any" value={form.latitude} onChange={(e) => update("latitude", e.target.value)} className="input" /></Field>
                 <Field label="Longitude"><input required type="number" min={-180} max={180} step="any" value={form.longitude} onChange={(e) => update("longitude", e.target.value)} className="input" /></Field>
